@@ -1,0 +1,18 @@
+[project]
+name = "gshuffle-simulations"
+version = "0.1.0"
+description = "PyCharm-friendly project for G-Shuffle simulation experiments."
+requires-python = ">=3.9,<3.13"
+dependencies = [
+    "matplotlib",
+    "networkx",
+    "numpy>=1.26,<2",
+    "torch",
+    "torchvision",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

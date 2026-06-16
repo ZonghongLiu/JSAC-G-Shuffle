@@ -1,0 +1,619 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{amsmath,amssymb,amsfonts}
+ 
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{algorithm, algorithmic}
+\input{formatting}
+\input{macros}
+\usepackage{bbm}
+\addbibresource{jsac.bib}
+\addbibresource{rw.bib}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\usepackage{authblk}
+\setlength{\columnsep}{0.24in}
+\usepackage[top=0.75in, bottom=1.05in, left=0.75in, right=0.75in, columnsep=0.24in]{geometry}
+\begin{document}
+
+\title{
+  G-Shuffle: Decentralized Glauber-Based Data Shuffling for Random Walk Learning}
+
+\author{
+Zonghong~Liu,
+Kevin~S.~Chan,
+and Salim~El~Rouayheb%
+\thanks{Z.~Liu and S.~El~Rouayheb are with the Department of Electrical and Computer Engineering,
+Rutgers University, Piscataway, NJ, USA. Email: \{zonghong.liu, salim.elrouayheb\}@rutgers.edu}%
+\thanks{K.~Chan is with DEVCOM Army Research Laboratory,
+Adelphi, MD, USA. Email: kevin.s.chan.civ@army.mil.}%
+\thanks{A preliminary version of this work, entitled “Stirring the Data Pot: Shuffling Data in Networks for Fast Decentralized Learning” was presented at IEEE MILCOM
+2025 \cite{liu2025stirring}.}
+}
+
+
+
+\maketitle
+\begin{abstract}
+
+In many networked learning systems, data stored at neighboring nodes are correlated due to the underlying graph structure. In random-walk-based decentralized learning, where a single model is updated sequentially along a walk on the network, this correlation induces a Markovian sampling bias, leading to redundant updates and degraded convergence. We propose G-Shuffle, a fully decentralized data-shuffling algorithm that mitigates this effect through local data exchanges. Inspired by Glauber dynamics, G-Shuffle defines neighborhood-level energy functions that quantify deviation from a target global distribution and perform probabilistic swaps using only local information. The resulting dynamics form an ergodic Markov chain whose stationary distribution favors well-mixed data configurations. Empirical results on clustered networks show that G-Shuffle significantly improves convergence speed and accuracy of random-walk-based learning, approaching centralized performance without requiring global coordination.
+
+\end{abstract}
+
+\begin{IEEEkeywords}
+Asynchronous algorithms,
+decentralized learning,
+data shuffling,
+Glauber dynamics,
+Markov chain Monte Carlo (MCMC),
+network-induced data correlation,
+random walk learning.
+
+\end{IEEEkeywords}
+\section{Introduction}
+\subsection{Motivation}
+ \begin{figure}[t]
+\centering
+\subfloat[Clustered Data Before Shuffling\label{fig:netbefore}]{%
+    \includegraphics[width=0.48\textwidth]{JSAC/fig/before.png}}
+\hfil
+\subfloat[Mixed Data After Shuffling\label{fig:netafter}]{%
+    \includegraphics[width=0.48\textwidth]{JSAC/fig/after.png}}
+\caption{ 
+(a) A network in which nodes within the same cluster hold highly correlated data. Nodes holding data from label~$1$ are shown in blue, while nodes holding data from label~$2$ are shown in red. This network-induced clustering leads to biased sampling and degraded performance in random-walk-based training.
+(b) The same network with the same data after decentralized shuffling, where data are more evenly distributed across nodes, effectively decoupling the data distribution from the network structure.
+}
+
+\label{catdog}
+ 
+\end{figure}
+In many networked applications, individual nodes collect local data that must later be used to train a machine learning model collaboratively. In a wide range of scenarios, the data exhibit \textit{network-induced correlation}: neighboring nodes often possess more similar data samples than distant ones. This structure naturally arises in graphs whose topology reflects spatial, social, or task-induced similarity, thereby inducing statistical dependencies among connected nodes.  
+In IoT networks, for example, devices that are geographically close tend to collect similar observations and measurements, resulting in data that is correlated along the network topology. Figure~\ref{fig:netbefore} presents an abstract network model that captures the network-induced data correlation considered in this work. The blue nodes (e.g., IoT devices) hold data from class~1
+(e.g., traffic data collected in a densely populated urban area), while the red nodes
+hold data from class~2 (e.g., traffic data collected in a sparsely populated rural or suburban area). Due to their geographical separation, the data collected in the urban and rural regions exhibit markedly different statistical properties. Consequently, the data distribution across the network is highly clustered and strongly correlated with the underlying network topology.
+
+
+ We consider the problem of training a machine learning model on data distributed across the nodes of a network. To this end, we focus on decentralized learning solutions that rely on local node-to-node communication, without a central server, which is well known to constitute a communication bottleneck in large-scale systems  \cite{karimireddy2020scaffold}. Communication constraints have thus become a first-order consideration in modern distributed learning, particularly as model complexity increases, for example, in large language models, where frequent synchronization can be prohibitively expensive. 
+ These concerns have renewed interest in decentralized learning, which avoids costly communication with a parameter server and instead offers improved scalability and robustness to node failures in large networks. One primary class of decentralized methods is consensus-based learning~\cite{nedic2009distributed, koloskova2020unified}, in which each node maintains a local model and updates it by exchanging information, such as model parameters or local gradients, with all of its neighbors at each iteration. Another class that we study in this paper is random-walk-based learning \cite{johansson2007simple, ram2009incremental, sun2018markov}. In this framework, a single model is carried across the network and updated sequentially as it visits nodes along a random walk. At each iteration, the currently visited node computes an update using its local data and forwards the updated model to a neighboring node, as shown in Figure~\ref{fig:rwl}. As a result, every single communication updates this single model, making random-walk-based learning particularly communication-efficient.
+ 
+ \begin{figure}[t]
+\centering
+\includegraphics[width=1\linewidth]{JSAC/fig/RWnew.png}
+
+\caption{Decentralized learning via random walk. A single model traverses the network along a random walk and is updated using local data at each visited node. Each communication directly updates the model, yielding high communication efficiency while exposing the learning process to network-induced data correlations.}
+
+ \label{fig:rwl}
+   
+\end{figure}
+
+  While random-walk-based protocols are appealing for communication-constrained networks, they are also more sensitive to network-induced correlations. Because updates depend on the temporal order of visited nodes, a
+random walk may remain within a highly correlated region for extended periods, producing successive gradients that are redundant and statistically similar. 
+Consider the example in Figure~\ref{fig:netbefore}. If a random walk is initiated within the left cluster, it may spend an extended period confined to that cluster, repeatedly visiting nodes associated with the blue data class while rarely, if at all, encountering nodes containing red data until it jumps to the right cluster.   
+Such behavior can bias the learning process, slow convergence, and degrade
+generalization. This issue is particularly relevant in large-scale distributed
+systems such as edge-IoT networks, decentralized social-media platforms, and connected-vehicle infrastructures, where data are often spatially or
+functionally clustered and neighboring nodes tend to observe strongly correlated local information.
+
+To address this challenge, we propose G-Shuffle, a fully decentralized data-shuffling mechanism that redistributes data through local exchanges between neighboring nodes.  G-Shuffle is based on Glauber dynamics \cite{glauber1963time} from statistical physics \cite{sethna2021statistical}. The objective is to ensure that each node’s local neighborhood statistically resembles the global data distribution, thereby reducing network-induced correlations. Figure~\ref{fig:netafter} illustrates a possible configuration of the data after running our algorithm in the same graph as in Figure~\ref{fig:netbefore}, where the data is more evenly mixed across the network. By decoupling the data distribution from the network topology, G-Shuffle enables random-walk-based learning to sample more representative data and improves convergence without requiring any central coordination.
+
+\subsection{Related Work}
+
+Motivated by communication efficiency, this paper focuses on decentralized learning algorithms based on random walks on graphs~\cite{johansson2010randomized,ram2009incremental,sun2018markov,even2023stochastic,ayache2021private, ayache2023walk, liu2024entrapment}. The bias observed in random-walk learning, which stems from data correlations induced by the graph structure, is conceptually related to the well-studied problem of heterogeneous, non-IID data in federated learning~\cite{karimireddy2020scaffold, li2020federated, kairouz2021advances}. In federated learning, instead of communicating with a central parameter server after every stochastic gradient descent step, each client performs multiple successive local updates before transmitting its model, thereby reducing communication overhead. When the local dataset at each node is not representative of the global distribution, these local updates can drift from the global descent direction, leading to biased aggregation. To address this issue, methods such as shared public datasets~\cite{tang2022virtual} and control variates~\cite{kairouz2021advances} have been proposed. Similar issues arise in decentralized consensus-based learning with multiple local steps, where local gradients deviate from the global objective. Decentralized gradient-tracking methods~\cite{liu2024decentralized} mitigate this bias by tracking the global gradient via local communication.
+
+Data shuffling has been studied to mitigate statistical bias caused by fixed data partitions in distributed learning. Prior work has studied coded data shuffling under a centralized master–worker architecture \cite{attia2019near,elmahdy2018fundamental}. Wan et al. \cite{wan2020fundamental} extended this line of research to a decentralized setting, in which reshuffling is performed via worker-to-worker coded broadcasts. They derived tight information-theoretic lower bounds on the communication load required for exact, epoch-level data reshuffling, and proposed decentralized coded shuffling schemes that achieve order-optimal performance under uncoded storage constraints. In contrast, our work departs from the assumption of exact reshuffling at every epoch. We allow data to mix progressively across the network via the Glauber dynamics, thereby reducing data heterogeneity over time without incurring the communication cost of frequent global shuffles.
+
+
+
+In our random-walk-based learning setup, an analogous problem arises even if only a single stochastic gradient update is performed at each step. Here, the bias does not result from nodes over-optimizing on their local datasets, but instead from the Markovian nature of the sampling process: successive updates are drawn from neighboring nodes and thus from data that are often statistically similar. This effect is particularly pronounced under cluster-level heterogeneity, where the communication graph itself induces strong correlations in the data distribution across nodes. In such regimes, the information encountered along the random walk is insufficiently diverse, which slows convergence toward the true global optimum.
+
+ 
+To overcome bias induced by the network structure, we draw on tools from statistical physics~\cite{sethna2021statistical} and Markov chain Monte Carlo (MCMC) theory~\cite{levin2017markov} to design a decentralized, probabilistic data-shuffling mechanism that reshapes the data distribution across the network. Our approach is inspired by Glauber dynamics~\cite{glauber1963time} and its extension~\cite{kawasaki1968dynamics}, originally introduced to study the Ising model~\cite{ising1924beitrag}, in which interacting particles (spins) evolve through local, stochastic updates: each spin is flipped probabilistically based only on its local neighborhood, yet these local interactions collectively drive the system toward low-energy equilibrium states. In this paper, we draw a direct analogy between spins and data labels, viewing the label stored at each node as a spin state, with multi-class data naturally captured via the Potts model~\cite{potts1952some}. Under this analogy and using suitable energy definitions that we introduce, low-energy configurations correspond to well-mixed data layouts in which the label distribution within each node’s local neighborhood is representative of the global data distribution. The resulting mechanism is a decentralized data-shuffling algorithm in which neighboring nodes decide whether to swap their data using only local information, and these local decisions collectively drive the network toward globally well-mixed data configurations that mitigate sampling bias in random-walk-based learning.
+
+ 
+
+
+\subsection{Contribution}
+ 
+We study decentralized learning on communication graphs, with a focus on random-walk-based algorithms that achieve high communication efficiency by updating a single model as it traverses the network. When data are correlated with the graph topology, however, random walks can produce highly correlated and biased updates. This work addresses this limitation by introducing decentralized data shuffling through local exchanges, redistributing data across the network to fully realize the advantages of random-walk-based learning. Our main contributions are summarized as follows:
+
+\begin{itemize}
+\item 
+We propose G-Shuffle, an asynchronous decentralized data-shuffling algorithm inspired by Glauber dynamics from statistical physics. G-Shuffle treats data labels as spins and performs probabilistic local data exchanges between neighboring nodes based on different neighborhood-level energy evaluations that we propose. These localized swaps collectively drive the network from high-energy, clustered, correlated data configurations toward low-energy, well-mixed configurations with near-uniform neighborhood-label distributions, thereby mitigating random-walk-induced sampling bias without any global coordination.
+
+\item
+We introduce several graph-energy formulations that quantify how well data are mixed within the network. We propose three complementary energy definitions: (i) \emph{total variation (TV)} distance to a uniform neighborhood distribution, (ii) \emph{Kullback–Leibler divergence (KL) divergence} to the uniform distribution (which penalizes severe local imbalance more aggressively), and (iii) a \emph{link-based (disagreement) energy} that rewards edges connecting different labels. This energy view makes the shuffling goal explicit and directly yields a localized swap rule: neighboring nodes only need to evaluate the change in energy within their neighborhoods to decide whether a swap improves mixing.
+
+\item  
+Through extensive experiments on MNIST over networks with strong community structure, we show that G-Shuffle substantially mitigates random-walk-induced bias, yielding faster convergence and higher test accuracy, with performance approaching that of centralized training. We evaluate G-Shuffle in both communication-limited regimes—where only a small number of local swaps are allowed—and unconstrained regimes that permit extensive shuffling (e.g., during off-peak periods), and demonstrate that even a modest shuffling budget leads to significant learning improvements.
+
+\item  
+We analyze how the choice of energy function and the inverse-temperature parameter $\beta$ affects shuffling efficiency under limited communication. The results reveal a clear trade-off between early-stage mixing and stability: energies such as KL divergence enable more aggressive early mixing by rapidly reducing strong local correlations, while bounded energies and larger $\beta$ values lead to more conservative but stable evolution. With sufficient shuffling, these differences diminish, and all energy choices converge to configurations that are similarly well mixed.
+\end{itemize}
+
+\section{Problem Setting}
+\subsection{Communication Network and Objective Function}
+ We model the communication network as a graph \( G = (V, E) \), where \( V \) denotes the set of nodes and \( E \subseteq V \times V \) represents the communication links. Two nodes can exchange information if an edge connects them. Each node \( v \in V \) holds local data, inducing a local loss function \( f_v(x) \), where \( x \in \mathbb{R}^d \). The objective is to minimize the average of the local functions using only node-to-node communication, without relying on a central server. The global optimization problem is given by minimizing:
+\[
+f(x ) = \frac{1}{|V|} \sum_{v \in V} f_v(x).
+\]
+
+As a running example, we focus on the classification problem. While our framework naturally extends to more general learning settings, we illustrate it concretely through a fully connected neural network with $L$ layers and $M$ label classes. The loss function is defined as the cross-entropy defined below:
+$$
+f(x)=-\frac{1}{N} \sum_{v\in V} \sum_{l=1}^M y_{i, l} \log \left(\frac{\exp \left(z_{v, l}^{(L)}\right)}{\sum_{k=1}^M \exp \left(z_{v, k}^{(L)}\right)}\right),
+$$
+where $x=\left\{W^{(l)}, b^{(l)}\right\}_{l=1}^L$ collects all model parameters.
+The forward propagation over all samples can be written compactly as
+$$
+\begin{aligned}
+Z^{(1)} & =W^{(1)} A+b^{(1)} \mathbf{1}^{\top} \\
+H^{(l)} & =\sigma\left(Z^{(l)}\right), \quad l=1, \ldots, L-1 \\
+Z^{(l+1)} & =W^{(l+1)} H^{(l)}+b^{(l+1)} \mathbf{1}^{\top}, \quad l=1, \ldots, L-1,
+\end{aligned}
+$$
+where $A \in \mathbb{R}^{d_0 \times N}$ is the input data matrix, $H^{(l)} \in \mathbb{R}^{d_l \times N}$ the hidden representation at layer $l, Z^{(l)}$ the pre-activation, and $\sigma(\cdot)$ the sigmoid activation function. The final layer output $Z^{(L)} \in \mathbb{R}^{M \times N}$ provides the logits used in the softmax cross-entropy loss above.
+
+
+\subsection{Random Walk Learning}
+We consider the random walk based decentralized learning algorithms \cite{ayache2021private,johansson2010randomized, sun2018markov}, described below:
+\begin{enumerate}
+    \item Initialize by selecting a node \( v_0 \) uniformly at random and setting the initial model \( x^0 \).
+    \item At each iteration \( t \), the currently visited node \( v_t \) computes a stochastic gradient \( \hat{g}_{v_t} \) using its local data and updates the model:
+    \[
+    x^{t+1} = x^t - \gamma_t \hat{g}_{v_t}(x^t).
+    \]
+    Here, $\hat{g}_{v_t}(x^t)=\nabla f_{v_t}(x^t)$, that is, the gradient of the local loss function at vertex $v_t$.  
+
+    \item Node \( v_t \) selects the next node \( v_{t+1} \) by sampling from its neighborhood (possibly including itself) according to a predetermined transition probability distribution \( P(v_t, \cdot) \).
+    \item Node \( v_t \) transmits the updated model \( x^{t+1} \) to node \( v_{t+1} \).
+\end{enumerate}
+
+Steps 2)-4) are repeated for a predetermined number of iterations. This procedure is also summarized in Figure~\ref{fig:rwl}
+The model's trajectory across the network nodes follows a time-homogeneous random walk on the graph \( G \), with transition matrix \( P \). We use the Metropolis-Hastings algorithm \cite{metropolis1953equation,hastings70} to generate $P$:
+\begin{align*}
+    P(u,v)=\begin{cases}
+        \frac{1}{\operatorname{deg}(u)}\min\set{1, \frac{\operatorname{deg}(u)}{\operatorname{deg}(v)}},&u\neq v, u\sim v;\\
+        1-\sum_{u\sim w}P(u,w),&u=v.
+    \end{cases}
+\end{align*}
+The above choice of $P$ ensures that the random walk visits every node uniformly over time.
+\subsection{Decentralized Data Shuffling in Networks}
+
+In this work, we focus on the classification problem, in which each data point is labeled with its class. We consider the case in which each node in the graph has a local dataset. Data within the same community or cluster has the same label and differs across clusters. For simplicity, we present the idea in the case where only one data point is stored at each node. Generalization to multiple data storage is straightforward using the distribution divergence energy defined later.
+ 
+The graph structure can induce Markovian correlations in the data sampling process of the random-walk algorithm. Unlike in centralized stochastic gradient descent (SGD), where data points are typically drawn independently and identically (i.i.d.) from the global dataset~\cite{nedic2001incremental}, each sample in random walk learning is constrained to come from a neighboring node in the graph, introducing dependencies in the sampled data. 
+
+Consider, for instance, the example in Figure~\ref{catdog}, where nodes in one part of the network primarily contain data from the ``red'' class, while those in another region contain data from the ``blue'' class. A random walk trapped in the ``red'' region will repeatedly sample similar data, leading to biased gradient estimates and poor generalization. 
+It is analogous to the data heterogeneity problem in federated learning \cite{kairouz2021advances}, where a node performs multiple local updates to reduce communication costs, but introduces model bias due to skewed local data distributions.
+
+To mitigate this issue, we propose \emph{shuffling} the data across the network so that the distribution of samples among each node's neighbors approximates a uniform distribution. Let \( \mathcal{P}_v \) denote the empirical distribution vector of data on the node $v$ and its neighbors, i.e., \( \mathcal{P}_v(i) \) is the fraction of data with label $i$ among the data stored at node $v$ and its neighbors. We seek to minimize
+\begin{align}
+  \sum_{v \in V} d(\mathcal{P}_v, \mathcal{U}), \label{opt}
+\end{align}
+where \( \mathcal{U} \) is the uniform distribution over the $M$ classes and \( d(\cdot, \cdot) \) is a suitable distance measure between two probability distributions. 
+
+Finding the exact optimal data rearrangement that minimizes \eqref{opt}, however, can be a challenging combinatorial problem. In this work, we trade exact optimality for an approximate solution that enables the design of a decentralized data shuffling algorithm, eliminating the need for a central coordinator or global knowledge of the network.
+
+ 
+Specifically, the algorithm must satisfy the following constraints:
+\begin{itemize}
+     
+    \item Data can only be moved between nodes connected by an edge in the graph. And every node decides whether to swap its data based on local observations.
+    \item The total dataset remains unchanged: no data is created or deleted. 
+    \item The output of the algorithm gives an approximately optimal data arrangement in the sense of minimizing \eqref{opt}.   \end{itemize}
+To target these goals, we consider data swaps between connected nodes under the following assumption: swaps occur \emph{asynchronously} along non-adjacent edges, meaning no two swaps involve the same node simultaneously.
+ 
+
+ 
+\section{Choosing the Energy Function}
+
+Our goal is to devise a fully decentralized algorithm that reshuffles data across a network to transform a highly clustered configuration (e.g., Fig.~\ref{fig:netbefore}) into a well-mixed one (e.g., Fig.~\ref{fig:netafter}) using only local interactions between neighboring nodes. To achieve this, we adopt Glauber dynamics~\cite{glauber1963time}, originally developed in statistical physics to study the Ising model~\cite{ising1924beitrag}, as a principled mechanism for guiding local, stochastic data exchanges. Central to this approach is the definition of an \emph{energy function} that quantifies the degree of mixing in a data configuration: clustered configurations are assigned high energy, while well-mixed configurations correspond to low energy. By probabilistically accepting local data swaps based on their impact on this energy, the resulting dynamics progressively drive the system toward well-mixed configurations in a fully decentralized manner.
+
+\subsection{Data Configuration}
+To define suitable energy functions, we first introduce the concept of a data configuration. A data configuration refers to the distribution of labels across the network, that is, which node stores which label.
+
+Suppose we are solving a classification problem with \( M \) classes and, for simplicity, assume that each node in the graph holds exactly one data point. Let the graph have \( n \) nodes indexed from \( v_1 \) to \( v_n \). The data configuration is denoted by \( \sigma =(\sigma(v_1),\sigma(v_2),...,\sigma(v_n))\), a vector of length \( n \), where \( \sigma(v_i) \in \{1, 2, \ldots, M\}, \text{ for } i\in[n] \) represents the class label of the data at node \( v_i \). 
+
+
+\noindent\textit{Example.} 
+Consider the graph with six nodes in Figure~\ref{ex1}, where $V=\{v_1,v_2,v_3,v_4,v_5,v_6\}$, $E=\{(v_1,v_2),(v_1,v_6),$ $(v_2,v_3),(v_2,v_6),(v_3,v_4),(v_3,v_5),(v_4,v_5)\}$, and a data set with two labels $1$ and $2$, with $n_1=3, n_2=3$. 
+\begin{figure}[h]
+    \centering
+    \begin{tikzpicture}[every node/.style={circle, draw, minimum size=0.4cm, font=\large}]
+    % Nodes
+    \node (A) at (0,0) {$1$};
+    \node (B) at (2,0) {$1$};
+    \node (C) at (4,0) {$2$};
+    \node (D) at (6,0) {$2$};
+    \node (E) at (5,0.7) {$2$};
+    \node (F) at (1,0.7) {$1$};
+    
+    % Below labels
+    \node[draw=none, below=0.0cm of A] {$v_1$};
+    \node[draw=none, below=0.0cm of B] {$v_2$};
+    \node[draw=none, below=0.0cm of C] {$v_3$};
+    \node[draw=none, below=0.0cm of D] {$v_4$};
+    \node[draw=none, above
+    =0.0cm of E] {$v_5$};
+    \node[draw=none, above=0.0cm of F] {$v_6$};
+    
+    % Edges
+    \draw (A) -- (B);
+    \draw (B) -- (C);
+    \draw (C) -- (D);
+    \draw (C) -- (E);
+    \draw (D) -- (E);
+    \draw (A) -- (F);
+    \draw (B) -- (F);
+\end{tikzpicture}
+    \caption{Example of a graph on $n=6$ nodes with $M=2$ labels. The   configuration here is $(1,1,2,2,2,1)$.}
+    \label{ex1}
+\end{figure}
+ 
+Here, $\sigma=(1,1,2,2,2,1)$ represents for the configuration that $\sigma(v_1)=\sigma(v_2)=\sigma(v_6)=1$, and $\sigma(v_3)=\sigma(v_4)=\sigma(v_5)=2$.
+
+
+\subsection{Configuration Energy and the Gibbs Distribution}
+ We now define the energy of a configuration, which will be instrumental to achieve a small value of \eqref{opt} with high probability. Denote $\mathcal{P}_v^\sigma$ as the local distribution of data type of node $v$'s neighbors under configuration $\sigma$. In simple terms, $\mathcal{P}_v^\sigma$ describes the fraction of each data label that node $v$ observes in its immediate neighborhood, that is, among node $v$ itself and its directly connected neighbors.
+ More precisely, define $\mathbb{N}_v=\{v\}\cup\set{u|(u,v)\in E}$, then $\mathcal{P}^\sigma_v$ is a vector with length $M$, and the $m$th element is the fraction of data belongs to the $m$th class among $\mathbb{N}_v$, i.e.,  ${|\{u\in\mathbb{N}_v\mid \sigma(u)=m\}|}/{|\mathbb{N}_v|}$. 
+ In example in Figure~\ref{ex1}, we have:
+\begin{align*}
+\mathcal{P}^\sigma_{v_1}&=\mathcal{P}^\sigma_{v_6}=(1,0), \mathcal{P}^\sigma_{v_4}=\mathcal{P}^\sigma_{v_5}=(0,1),\\
+\mathcal{P}^\sigma_{v_2}&=(3/4,1/4),
+\mathcal{P}^\sigma_{v_3}=(1/4,3/4).
+\end{align*}
+  
+To define the energy of a node $v$, we want to capture the fact that the closer its local distribution is to the uniform one, the lower the energy. To that end, we will use two standard definitions of distance between distributions, namely the Kullback–Leibler (KL) divergence \cite{kullback1951information} and the total variation (TV) distance \cite{levin2017markov},  corresponding to Definitions 1 and 2, respectively. Definition 3 presents a third node definition motivated by the original Ising model. The energy of a configuration  is defined as the  sum of all its node energies, i.e.,
+\begin{align}
+    \mathcal{H}(\sigma) = \sum_{v\in V}\mathcal{H}^\sigma(v)
+\end{align}
+In the following, we denote $\mathcal{M}=\{1,2,...,M\}$. 
+ 
+
+\begin{definition}[Total Variation (TV) Energy]
+For TV energy, the node energy is defined as the total variation distance between its local distribution $\mathcal{P}^\sigma_v$ and the uniform distribution $\mathcal{U}$, i.e.,
+\begin{align*}
+    \mathcal{H}^\sigma_{TV}(v)\defeq \norm{\mathcal{P}^\sigma_v-\mathcal{U}}_{TV},
+\end{align*}
+where $\norm{p-q}_{TV}=\frac{1}{2}\sum_{i=1}^M|p_i-q_i|$ for $p=(p_1,...,p_{M})$ and $q=(q_1,...,q_M)$ be two probability measures on $\mathcal{M}$. 
+\end{definition}
+
+\begin{definition}[KL Divergence Energy]
+For KL energy, the node energy is defined as the KL divergence between its local distribution $\mathcal{P}^\sigma_v$ and the uniform distribution $\mathcal{U}$, i.e.,
+\begin{align*}
+\mathcal{H}^\sigma_{KL}(v)\defeq KL(\mathcal{P}_v^\sigma||\mathcal{U}),
+\end{align*}
+where $KL(p||q)\defeq\sum_{i=1}^Mp_i\log\frac{p_i}{q_i}$ for $p=(p_1,...,p_{M})$ and $q=(q_1,...,q_M)$ be two probability measures on $\mathcal{M}$.
+\end{definition}
+
+
+\begin{definition}[Link Energy]
+   In the link-based energy, we define a ``good link'' as an edge that connects two different types of data, i.e., edge $e=(u,v)$ is a good edge if $u$ and $v$ store data with different labels. 
+\begin{align*}
+    \mathcal{H}^\sigma_{Link}(v)\defeq \frac{1}{2}{(\operatorname{deg}(v)-2|\{v\in e|e \textit{ is a good link}\}|)},
+\end{align*}
+i.e., the energy of a node is defined as half of the number of non-good edges minus the number of good edges it connects to. 
+\end{definition}
+
+The link energy equals the number of bad links minus the number of good links. Thus, in a low-energy configuration, the link energy yields more good links. We observe that, in the link energy, a configuration has low energy if most edges connect to vertices storing different labels.
+Rather than enforcing a local distribution close to uniform, it encourages each step of the random walk to have a higher probability of moving to a node that stores data with a different label. 
+
+\noindent\textit{Example.} Back to the example in Figure~\ref{ex1}, where $\sigma=(1,1,2,2,2,1)$  we have:
+\begin{align*}
+    \mathcal{H}^\sigma_{TV}&=3/2,\ 
+\mathcal{H}^\sigma_{KL}=\frac{3}{2}\log3+2\log 2,\ \mathcal{H}^\sigma_{Link}=5.\\
+\end{align*}
+
+\subsection{  Gibbs Distribution}
+
+
+
+In contrast to the classical Ising model, where spins can freely flip, in our setting, the number of data labels of each type remains fixed across iterations, as data cannot be duplicated or deleted. As a result, only configurations that preserve these label counts are admissible. For $i \in \mathcal{M}$, let $n_i$ denote the number of data points of type $i$. Admissible configurations must satisfy
+\[
+    \sum_{i \in \mathcal{M}} n_i = n.
+\]
+
+\begin{definition}[Admissible Configuration Space]
+    For a given graph $G=(V,E)$ and data types $\textbf{n}=(n_1,n_2,...,n_M)$, all the admissible configuration is given by:
+\begin{align*}
+    &\qquad\qquad\qquad\Sigma(G,\textbf{n})\defeq\\ &\set{(\sigma_1,\sigma_2,...,\sigma_{|V|}),\sigma_i\in\mathcal{M}\middle\vert|\set{j\mid \sigma_j=m}|=n_m,m\in\mathcal{M}},
+\end{align*}
+
+\end{definition}
+
+In the following, we use $\Sigma$ instead of $\Sigma(G,\textbf{n})$ when the corresponding graph and data types are clear from the context. 
+
+
+
+ Given an energy function, one can define a probability distribution over all admissible configurations, known as the Gibbs distribution \cite{levin2017markov}. For any $\sigma \in \Sigma$, the Gibbs distribution is defined as
+\begin{align}
+    \pi_{G}(\sigma) = \frac{e^{-\beta \mathcal{H}(\sigma)}}{\sum_{\sigma \in \Sigma} e^{-\beta \mathcal{H}(\sigma)}}, \label{gibbs}
+\end{align}
+where $\beta \ge 0$, called the inverse temperature, is a tunable hyper-parameter. Under this distribution, configurations with lower energy are assigned higher probability, so sampling from $\pi_G$ naturally favors well-mixed, low-energy configurations.  
+
+As we will show later, performing local data swaps probabilistically according to Glauber dynamics drives the system toward this Gibbs distribution, effectively sampling configurations with probabilities proportional to $e^{-\beta \mathcal{H}(\sigma)}$ and thereby producing well-mixed configurations with high likelihood.
+
+ 
+\vspace{2mm}
+
+\section{The G-Shuffle Algorithm}
+We propose the \textit{Glauber Dynamics for Data Shuffling (G-Shuffle)}, a decentralized algorithm for shuffling data across network nodes, aiming to make the label distribution within each node's neighborhood as uniform as possible.
+
+\begin{algorithm}[h!]
+    \caption{Glauber Dynamics for Data Shuffling (\textbf{G-Shuffle})}\label{alg:gd}
+    \begin{algorithmic}
+        \STATE{\textbf{INPUT}: Graph $G$,  initial configuration $\sigma_0$, number of iterations $T$. } 
+        \STATE \textit{Step 0: } Assign each node $v$ with $\operatorname{deg}(v)$ independent rate-$1$ Poisson clocks. 
+        \FOR{$t<T$}
+        \STATE \textit{Step 1:} A clock wakes up, the node $v$ carries the activated clock, randomly selects an edge $(u,v)$  
+        \IF{$\sigma(u)\neq\sigma(v)$}
+        \STATE \textit{Step 2:} Each node $w$ in $\mathbb{N}_u \cup \mathbb{N}_v$ evaluates its local energy under the current configuration $\sigma$, i.e., $\mathcal{H}^\sigma(w)$, and under the configuration $\Tilde{\sigma}$ obtained by exchanging the data assigned to $u$ and $v$, i.e., $\mathcal{H}^{\Tilde{\sigma}}(w)$. 
+        Then send them to $u$ and $v$.
+
+        \STATE \textit{Step 3:} After receiving the energy, $u$ and $v$ accept the new configuration with probability
+        
+ \begin{align}
+     &p_{\mathcal{H}}(\sigma,\Tilde{\sigma})\defeq\frac{e^{-\beta\mathcal{H}(\Tilde{\sigma})}}{e^{-\beta\mathcal{H}( {\sigma})}+e^{-\beta\mathcal{H}{(\Tilde{\sigma})}}}, \label{switchprob}
+\end{align}
+        otherwise, keep $\sigma$. 
+        \ENDIF
+        \ENDFOR
+        \STATE{\textbf{OUTPUT}: $\sigma_T$}
+    \end{algorithmic}
+\end{algorithm}
+\noindent\textbf{G-Shuffle algorithm:}
+Algorithm~\ref{alg:gd} outlines the G-Shuffle procedure.   The exponential clocks at each node ensure that, at each iteration, an edge $(u,v)$ is selected uniformly at random. Let $\sigma$ be the current configuration. If $\sigma(u)\neq\sigma(v)$  (the two nodes have two different data labels), then with probability $p_{\mathcal{H}}(\sigma,\Tilde{\sigma})$ in  Eq.~\eqref{switchprob},   nodes $u$ and $v$ swap their data points, where $\Tilde{\sigma}$ denote the new configuration resulting after the data swap.
+
+ We see that the probability $p_{\mathcal{H}}(\sigma,\Tilde{\sigma})$ prefers low-energy configurations, and the randomness helps avoid being trapped in a local minimum. Figure~\ref{fig2a} shows the gain in convergence rate of training of a multi-layer neural network after data shuffling on a two-clustered stochastic block model (see definition in the simulation section), using the MNIST. More discussion can be found in Section V.
+
+ \vspace{2mm}
+ \begin{figure}[t]
+    \centering
+\includegraphics[width =0.45 \textwidth]{JSAC/fig/mainweightdecay.pdf}
+\caption{Acceleration of random-walk learning via G-Shuffle.
+Test accuracy over training iterations on a two-cluster stochastic block model,
+where each cluster initially contains data from a single MNIST class.
+G-Shuffle (TV energy, $\beta=1$, $T=1000$) substantially improves convergence speed and final performance
+compared to unshuffled training, approaching centralized SGD.}
+  \label{fig2a}
+\end{figure}
+\noindent\textbf{Poisson clock for decentralized edge sampling: }
+Since no central coordinator is available, uniformly sampling an edge $(u,v)$ in a decentralized manner is not straightforward. To address this challenge, we adopt a Poisson-clock--based\footnote{A Poisson clock with rate~$\lambda$ generates ticks according to a Poisson process, where the inter-arrival times between consecutive ticks are independent and identically distributed as an exponential random variable with parameter~$\lambda$, denoted by~$\operatorname{Exp}(\lambda)$.
+} mechanism (see, e.g., \cite{boyd2006randomized}) that enables uniform edge activation using only local operations. In \textit{Step~0} of G-Shuffle, each node $v$ is assigned $\operatorname{deg}(v)$ independent Poisson clocks with rate~$1$, whose inter-arrival times are i.i.d.\ and distributed as $\mathrm{Exp}(1)$. When a clock ticks, the corresponding node is activated and initiates a potential swapping event (\textit{Step~1}) by selecting one of its incident edges uniformly at random. If the selected edge $(u,v)$ connects two nodes holding different data labels, the nodes proceed to \textit{Step~2} and attempt a data swap with probability $p_{\mathcal{H}}(\sigma,\tilde{\sigma})$; otherwise, no action is taken and the system waits for the next clock tick. Using the property of the Poisson process \cite{durrett2012essentials}, one can get this method to sample each edge uniformly at random. A formal proof is given in the Appendix.
+
+
+
+\vspace{2mm}
+
+\noindent\textbf{Decentralized energy computation:}
+At first glance, computing the acceptance probability $p_{\mathcal{H}}(\sigma,\tilde{\sigma})$ in \textit{Step~3} appears to require global knowledge of the network and the entire data configuration, since it is defined in terms of the total configuration energy $\mathcal{H}(\sigma)$. However, a key observation is that this probability can in fact be computed using only local information. Specifically, when a proposed swap occurs across edge $(u,v)$, the data labels change only at nodes $u$ and $v$, and therefore the node energies are affected only within the local neighborhoods $\mathbb{N}_u$ and $\mathbb{N}_v$. All node energies outside $\mathbb{N}_u \cup \mathbb{N}_v$ remain unchanged and cancel out in the acceptance ratio:
+\begin{equation}
+\label{localprob}
+\begin{aligned}
+    &\frac{e^{-\beta\mathcal{H}(\tilde{\sigma})}}{e^{-\beta\mathcal{H}(\sigma)}+e^{-\beta\mathcal{H}(\tilde{\sigma})}} \\
+    =&\frac{e^{-\beta\sum_{w\in\mathbb{N}_u\cup\mathbb{N}_v}\mathcal{H}^{\tilde{\sigma}}(w)}}{e^{-\beta\sum_{w\in\mathbb{N}_u\cup\mathbb{N}_v}\mathcal{H}^{\sigma}(w)}+e^{-\beta\sum_{w\in\mathbb{N}_u\cup\mathbb{N}_v}\mathcal{H}^{\tilde{\sigma}}(w)}}.
+\end{aligned}
+\end{equation}
+As a result, the acceptance probability is fully determined by local energy evaluations within $\mathbb{N}_u \cup \mathbb{N}_v$. Operationally, each node $w \in \mathbb{N}_u \cup \mathbb{N}_v$ computes its node energy under the current configuration $\sigma$ and the proposed configuration $\tilde{\sigma}$ and communicates these values to node $v$. Node $v$ then locally computes $p_{\mathcal{H}}(\sigma,\tilde{\sigma})$ using energy changed received from $w \in \mathbb{N}_u \cup \mathbb{N}_v$ and \eqref{localprob}, then accepts the swap with this probability.  
+
+Combining this local computation with the uniform edge-sampling mechanism described above, the resulting transition probability from $\sigma$ to $\tilde{\sigma}$ induced by swapping data across edge $(u,v)$ is
+\begin{align*}
+    P(\sigma,\tilde{\sigma})=\frac{1}{|E|}\frac{e^{-\beta\sum_{w\in\mathbb{N}_u\cup\mathbb{N}_v}\mathcal{H}^{\tilde{\sigma}}(w)}}{e^{-\beta\sum_{w\in\mathbb{N}_u\cup\mathbb{N}_v}\mathcal{H}^{\sigma}(w)}+e^{-\beta\sum_{w\in\mathbb{N}_u\cup\mathbb{N}_v}\mathcal{H}^{\tilde{\sigma}}(w)}},
+\end{align*}
+which depends only on local observations and requires no global coordination.
+
+\vspace{2mm}
+
+\noindent\textbf{Theoretical guarantee:}
+Asymptotically, the G-Shuffle Algorithm samples a configuration from the Gibbs distribution $\pi_G$ given in \eqref{gibbs}. This means configurations with lower energy (i.e., well-mixed data) will be sampled with higher probability, thereby achieving our goal of leading to well-mixed data.
+\begin{theorem}
+        As $T\rightarrow\infty$, the output of G-Shuffle yields a data configuration sampled from $\pi_G$.
+\end{theorem}
+To prove Theorem~1, we just need to verify the ergodicity of the G-Shuffle chain. The complete proof of Theorem~1 is shown in the Appendix.
+
+A more detailed understanding of the rate of convergence can be obtained by studying the mixing time of the underlying Markov chain. Similar analyses have been carried out for related Glauber dynamics, such as the Kawasaki dynamics for the Ising model \cite{kuchukova2025fast}. However, these results do not directly extend to our setting, since our energy functions are more complex in the multi-class case. We leave a rigorous treatment of this for future work.
+
+
+
+ \section{Numerical Evaluation of G-Shuffle}
+To illustrate the performance of the G-Shuffle algorithm, we evaluate it on the MNIST dataset arranged according to a stochastic block model. In a stochastic block model~\cite{abbe2018community}, nodes are partitioned into communities, with dense connections within communities and sparse connections among different communities. This model is widely used in network science \cite{karrer2011stochastic}, especially in social network analysis to capture community structure, and thus serves as a good example of the clustered data we study.
+
+We first introduce the simulation setup, then we evaluate and analyze the performance of the G-Shuffle algorithm. We also explore the effects of different energy choices and the parameter $\beta$ on shuffling performance, which turn out to have a bigger influence when there is a communication budget for data shuffling\footnote{Our code is available at https://github.com/ZonghongLiu/JSAC-G-Shuffle}.
+
+
+\subsection{Simulation Setting}
+
+
+\noindent\textbf{Dataset}: We use the MNIST dataset in the simulation. The MNIST dataset consists of 70,000 grayscale images of handwritten digits (0–9), each of size 
+$28\times 28$ pixels.
+
+
+ 
+
+\vspace{1mm}
+
+\noindent\textbf{Network structure:}
+We evaluate our algorithm on networks generated using the stochastic block model (SBM)~\cite{abbe2018community} to capture community-induced data correlation. In an SBM, nodes are partitioned into communities with dense connections within each community and sparse connections across communities.  The network is constructed by first generating $K$ disjoint Erd\H{o}s--R\'enyi graphs $ER(N,p)$, where each possible edge among $N$ nodes is included independently with probability $p$. These graphs represent the individual communities. Inter-community edges are then added independently with probability $q$, where $q$ is much smaller than $p$. We denote this model by $SBM(K,q,N,p)$, where $K$ is the number of communities or clusters. Each node stores exactly one data point, and in the initial configuration, all nodes within the same community are assigned data from a single class, resulting in a highly clustered data distribution. In the following simulation, we set $M=K$, i.e., the number of clusters in the SBM equals the number of data labels/classes.
+
+
+\vspace{1mm}
+
+\noindent\textbf{Classification model}: We use a two–layer fully connected neural network for the classification task, where the input layer contains 784 neurons, and the hidden layer contains 256 neurons, which is similar to the model used for testing in \cite{karimireddy2020scaffold}.  
+Training and testing performance are averaged over 50 independent runs, each using a fixed step size of 0.001. In each run, the model is trained using random-walk SGD, as described in Section II.B, i.e., at each iteration we perform a \textit{single SGD} step to update the model parameters. All runs start from the same randomly selected initial node of the Markov chain, and all model parameters are re-initialized to the same random values at the beginning of each run. 
+\vspace{1mm}
+ \begin{figure}[t]
+\centering
+\subfloat[Performance of 3 classes data.]{%
+    \includegraphics[width=0.45\textwidth]{JSAC/fig/main3class.pdf}}
+\hfil
+\subfloat[Performance of 10 classes data.]{%
+    \includegraphics[width=0.45\textwidth]{JSAC/fig/main10class.pdf}}
+  \caption{ Performance on multi-class subsets of the MNIST dataset. The classification model is the same two-layer fully connected neural network described earlier, and all simulations use $\beta = 1$. In both plots, the blue curve corresponds to training after data shuffling, while the red curve shows training without shuffling (baseline). Data shuffling consistently improves training performance in both settings.  
+(a) Three-class MNIST classification after $10{,}000$ data swaps in the shuffling phase.  
+(b) Ten-class MNIST classification after $10{,}000$ data swaps in the shuffling phase.}
+ \label{fig:10class}
+ \end{figure}
+\noindent\textbf{Training phases:}
+Our simulations are organized into two sequential phases. 
+In \textit{Phase~1}, we apply G-Shuffle for $T$ local data swaps. We consider two regimes for $T$: a communication-limited regime with a small number of swaps, reflecting a constrained communication budget, in which case we choose $T$ to be approximately $|V|$, the number of nodes; and an unconstrained regime with a large number of swaps, simulating $T\to\infty$, corresponding to scenarios where extensive shuffling is possible, for example, during off-peak periods. 
+In \textit{Phase~2}, after data shuffling, we train the model using random-walk-based stochastic gradient descent, as described earlier. 
+Training performance is evaluated using test-set accuracy. Specifically, at each training iteration, the current model is used to predict the labels of the test data, and the resulting classification accuracy is recorded.
+
+The simulation results presented in this section report the testing performance during the second phase (training phase), compare the effects of data shuffling across different experimental settings, and contrast the results with training on unshuffled data, which serves as the primary benchmark\footnote{Decentralized gradient tracking methods (e.g., \cite{liu2024decentralized}) incur substantially higher communication overhead per iteration and are therefore excluded from comparison.}.
+
+\subsection{Numerical Results}
+  \begin{figure}[t]
+\centering
+\subfloat[Performance on graph with 2500 nodes.]{%
+    \includegraphics[width=0.45\textwidth]{JSAC/fig/500node.pdf}}
+\hfil
+\subfloat[Performance on graph with 10000 nodes.]{%
+    \includegraphics[width=0.45\textwidth]{JSAC/fig/2000node.pdf}}
+
+    \caption{
+Performance comparison across different graph sizes. The classification model remains the same as described earlier, and all simulations use $\beta = 1$. In both plots, the blue curve shows training after data shuffling, while the red curve corresponds to training on the original clustered data. Data shuffling consistently improves learning performance in both cases; however, convergence is slower on the larger network due to the increased graph size and the more limited mixing afforded by a fixed shuffling budget. 
+(a) Five clusters with 500 nodes per cluster after $10{,}000$ shuffling swaps. 
+(b) Five clusters with 2{,}000 nodes per cluster after $10{,}000$ shuffling swaps.
+}
+
+
+ \label{fig:graphsize}
+ \end{figure}
+For the basic experiments shown in Figure~\ref{fig2a}, we employ the stochastic block model 
+$\mathrm{SBM}(2,\,0.0001,\,200,\,0.5)$. 
+In this configuration, the graph consists of two clusters, each generated as an 
+Erd\H{o}s--R\'enyi graph $ER(200, 0.5)$, and edges between different clusters are added independently with probability. These choices lead to an average of approximately $4$ edges between different clusters and approximately $ 10000$ within each cluster. 
+Two classes, $0$ and $1$ are selected from the MNIST dataset.
+Figure~\ref{fig2a} presents the performance of a random walk learning algorithm before and after applying the data shuffling. We observe a substantial improvement in learning speed and final test accuracy post-shuffling. This highlights the effectiveness of G-Shuffle in mitigating data correlation in decentralized learning: under the initial configuration, the model exhibits slow learning gain; in contrast, applying data shuffling substantially accelerates learning, demonstrating its effectiveness in mitigating data correlation in decentralized settings. Centralized SGD serves as the ``best'' performance we can achieve. We observe that, after shuffling, learning remains slower than centralized SGD. This is due to the intrinsic delay in the sampling correlation of the random walk.
+
+
+\vspace{1mm}
+
+\textbf{Scalability to Multi-Class Learning:}
+ We next evaluate the scalability of G-Shuffle as the number of classes increases. Following the same setup, we consider data arranged on an $\mathrm{SBM}(K, 0.0001, 200, 0.5)$ graph, where $K$ denotes the number of label classes. We report results for $K=3$ and $K=10$, shown in Figure~\ref{fig:10class}, with $T=10{,}000$ data swaps performed during the shuffling phase in both cases.
+ Across both regimes, data shuffling consistently improves training performance. As expected, convergence is faster in the three-class case than in the ten-class case, reflecting the increased difficulty of multi-class classification and the larger network size, which requires more extensive shuffling to achieve a well-mixed data configuration.
+
+ \textbf{Effect of the Network  Size}: We next examine how the performance of G-Shuffle scales with the size of the communication graph. Data are arranged on an $\mathrm{SBM}(5, 0.0001, N, 0.5)$ graph, where $N$ denotes the number of nodes in each cluster. We consider two graph sizes, $N=500$ and $N=2000$, while fixing the shuffling budget to $T=10{,}000$ swaps in both cases. The results are shown in Figure~\ref{fig:graphsize}. As expected, for a fixed number of shuffling steps, the relative improvement from data shuffling diminishes as the graph size increases, since larger networks require more swaps to achieve comparable mixing. Nevertheless, even in this communication-limited regime, G-Shuffle yields a noticeable acceleration in convergence, demonstrating its robustness and effectiveness at larger scales.
+
+
+ \begin{figure}[t]
+\centering
+\subfloat[Performance of different energy after 600 swaps ]{%
+    \includegraphics[width=0.45\textwidth]{JSAC/fig/swap_size_400Energy.pdf}\label{fig:ene600}}
+\hfil
+\subfloat[Performance of different energy after 5000 swaps]{%
+    \includegraphics[width=0.45\textwidth]{JSAC/fig/swap_size_5000.pdf}\label{fig:ene5000}}
+\caption{
+Comparison of the three energy definitions introduced in Section III.B (TV, KL, and Link) using a two-class subset of the MNIST dataset. The classification model remains the same two-layer fully connected neural network described earlier. In all simulations, we set 
+$\beta = 1$.
+Figures (a) and (b) illustrate the training performance under different energy choices. In both plots, the green curve corresponds to KL energy, the orange to Link energy, the blue to TV energy, and the red to baseline training performance before any shuffling (i.e., under the original clustered configuration).
+(a) After 600 swaps in the shuffling phase, the KL energy leads to noticeably better training performance compared with the other energies.
+(b) After 5000 swaps, all three energy definitions yield comparable improvements, indicating that the choice of energy becomes less critical once sufficient shuffling has been performed.
+ }
+
+\end{figure}
+\textbf{Different Energies:}  We compare the three proposed energy definitions, namely 
+the total variation (TV) distance energy, the Kullback--Leibler (KL) divergence energy, 
+and the link energy, in two regimes, small $T$ and large $T$. 
+We see from Figure~\ref{fig:ene5000} that, in the large $T$ regime, all three energies give similar improvement in the sense of training speed. The rationale is that, once sufficiently shuffled, all three energies yield a nearly optimal configuration in which the data are well mixed across the network.
+A more interesting case is the small-$T$ regime, i.e., the constrained communication-budget regime. From Figure~\ref{fig:ene600}, we observe that, at the early stage of shuffling, the KL divergence energy provides  
+better performance than the other two. 
+This behavior can be attributed to the fact that the KL divergence is unbounded when 
+the empirical distribution of a node significantly deviates from the uniform distribution. 
+Consequently, early swaps that substantially reduce the KL energy are almost always 
+accepted, leading to more aggressive mixing in the initial phase. 
+This property is desirable in practice: the purpose of shuffling is not to achieve a 
+fully optimal data configuration, but rather to accelerate training while incurring 
+minimal communication overhead.
+
+
+\textbf{Comparison of different values of $\beta$:} 
+The parameter \( \beta \) serves as a standard tuning parameter in Glauber dynamics, balancing exploration and exploitation during data shuffling. When $\beta\to0$, the dynamic has no preference between any configuration, i.e., it just flips a fair coin to accept a new configuration, and the stationary distribution is uniform over all admissible configurations. When \( \beta \to \infty \), the stationary distribution \( \pi_G \) becomes concentrated on the set of optimal configurations,  increasing the likelihood of sampling an optimal configuration. However, at the early stage of shuffling, a $\beta$ that is too large tends to aggressively accept a low energy configuration, although it might be a local minimum. Only after a sufficient number of shuffling steps can the algorithm escape from local minima.
+The results of comparing different $\beta$ under the small and large $T$ regimes are shown in Figure~\ref{fig:two-columns}. As expected, in the large-$T$ regime (i.e., $T=10000$), different $\beta$ values don't show significant differences in training. The more interesting case is when $T$ is small, i.e., when only $400$ shuffles are performed. In this case, an extremely large value of $\beta=5000$ can be worse than a properly chosen one. The TV-based energy shows a significant gain when $\beta$ is carefully chosen (e.g., $\beta=1$). Also, we see that TV energy is more sensitive to the $\beta$ selection. This is because the TV distance is bounded in $[0,1]$, and $\beta$ controls the acceptance of swaps.
+In summary, a large \( \beta \) makes the dynamics more greedy, potentially leading the algorithm to become trapped in local minima and thus converging more slowly. When there is a communication constraint, it is better to choose a $\beta$ that is not extremely large nor small.
+\begin{figure*}[t]
+    \centering
+
+    \begin{subfigure}[t]{0.47\textwidth}
+        \centering
+
+        \includegraphics[width=\linewidth]{JSAC/fig/BetaKL1000swap400.pdf}
+\caption{ KL Energy, after 400 shuffles} \label{fig:enea}
+
+
+        \includegraphics[width=\linewidth]{JSAC/fig/BetaKL5000.pdf}
+\caption{ KL Energy, after 10000 shuffles} 
+
+        \label{fig:eneb}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.47\textwidth}
+        \centering
+
+
+        \includegraphics[width=\linewidth]{JSAC/fig/BetaTV1000.pdf}
+\caption{ TV Energy, after 400 shuffles} 
+ \label{fig:enec}
+
+        \includegraphics[width=\linewidth]{JSAC/fig/BetaTV10000.pdf}
+\caption{ TV Energy, after 10000 shuffles} 
+
+        \label{fig:ened}
+    \end{subfigure}
+
+    \caption{Effect of different values of $\beta$ using a three-class subset of the MNIST dataset. 
+The classification model is the same as in Fig.~4. 
+We focus on the TV and KL energies, since three classes are involved. 
+For each energy definition, we evaluate the impact of $\beta$ under both a large shuffling  
+($T = 10000$) and a small one ($T = 400$) with communication budget. 
+Overall, we observe that the TV energy is more sensitive to the choice of $\beta$ during the early stage 
+of shuffling. In contrast, for sufficiently large $T$, the influence of $\beta$ becomes negligible for both 
+energies.
+\textbf{(a)} Training performance using KL energy with $400$ shuffles. 
+Here, $\beta = 100$ yields slightly better performance than the other values.  
+\textbf{(b)} Training performance using KL energy with $10000$ shuffles. 
+With extensive shuffling, the curves for all $\beta$ values essentially coincide.  
+\textbf{(c)} Training performance using TV energy with $400$ shuffles. 
+In this regime, $\beta = 1$ significantly outperforms the alternatives.  
+\textbf{(d)} Training performance using TV energy with $10000$ shuffles. 
+Again, after sufficient shuffling, the effect of $\beta$ becomes negligible across all settings.
+}
+    \label{fig:two-columns}
+\end{figure*}
+\section{Conclusion}
+In this work, we introduced G-Shuffle, a decentralized data-shuffling algorithm designed to mitigate network-induced data correlation in random-walk-based decentralized learning. By interpreting class labels as spins and defining energy functions that quantify local distributional distance to a uniform distribution, we reformulated data placement as a local shuffling problem. Leveraging Glauber dynamics with asynchronous Poisson-clock activation, G-Shuffle enables fully decentralized data exchanges that progressively transform clustered configurations into well-mixed ones. Experiments on MNIST over stochastic block model graphs demonstrate that G-Shuffle significantly reduces configuration energy and yields marked improvements in convergence speed and accuracy. We further show that the choice of energy function and the inverse-temperature parameter~$\beta$ plays a critical role under communication constraints, governing the trade-off between mixing efficiency and communication cost.
+
+Several directions for future work remain open. A natural theoretical direction is the analysis of the \emph{mixing time} of the induced Markov chain over admissible label configurations. In contrast to classical Glauber dynamics, the chain evolves on a constrained multi-class state space with fixed global label counts and a nontrivial energy structure. Understanding how the mixing behavior depends on the communication budget and network structure would provide further insight into the effectiveness of decentralized data reshuffling.
+
+ 
+
+Our current simulations assume a single data storage per node for simplicity, whereas multiple data storage can be readily incorporated via the $KL$ or $TV$ energy definitions. An alternative modeling approach allows data or labels to accumulate at nodes through diffusion-like processes \cite{intanagonwiwat2003directed}, where data move along a gradient defined by a given interest on the network. Such diffusion-based models capture different operational regimes, but correspond to a fundamentally different problem class. Extending G-Shuffle to hybrid settings that interpolate between conservative swapping and diffusive accumulation is an interesting direction for future work.
+
+
+Beyond these, incorporating data replication and extending the framework to dynamic or time-varying network topologies would broaden the applicability of G-Shuffle and better reflect realistic decentralized learning scenarios.  
+\printbibliography
+ 
+\appendix
+\textbf{Uniform sampling of the edge}:
+Here, we formally show that this decentralized method uniformly samples the network's edges.
+Since every Poisson clock tick independently, by the superposition property of the Poisson process \cite{durrett2012essentials}, we have that node $v$ is activated with rate $\operatorname{deg}(v)$; then by the thinning property of the Poisson process and memoryless property of the exponential distribution, we have that starting from any time $t$, the probability that node $v$ is activated first equals to $\operatorname{deg}(v)/\sum_{w\in V}\operatorname{deg}(w)$. Finally, since the probability that two Poisson clocks tick at the same time is $0$, the edge $(u,v)$ is sampled if and only if one of the following happens: 
+node $v$ is activated and it selects edge $(u,v)$ (with probability $1/\operatorname{deg}(v)$), or node $u$ is activated and it selects edge $(u,v)$ (with probability $1/\operatorname{deg}(u)$). Combining these, we have that, the edge $(u,v)$ is sampled with probability:
+\begin{align*}
+    \frac{\operatorname{deg}(v)}{\sum_{w\in V}\operatorname{deg}(w)}\frac{1}{\operatorname{deg}(v)}+\frac{\operatorname{deg}(u)}{\sum_{w\in V}\operatorname{deg}(w)}\frac{1}{\operatorname{deg}(u)}=\frac{1}{ |E|},
+\end{align*}
+i.e., at each round, an edge $(u,v)$ is sampled uniformly over $E$.
+
+ \textbf{Proof of Theorem~1}:
+The G-Shuffle algorithm executes a random walk on the space of admissible configurations $\Sigma(G,\mathbf{n})$ with transition probability $P(\sigma,\Tilde{\sigma})=p_{\mathcal{H}}(\sigma,\Tilde{\sigma})/|E|$.
+This random walk is a Markov chain that is irreducible and aperiodic (by laziness), and therefore ergodic. By Theorem 4.9 in~\cite{levin2017markov}, the limit distribution converges to a unique stationary distribution. Next, we show that $\pi_G$ is the stationary distribution of $P(\Tilde{\sigma},\sigma)$ by showing that it satisfies the detailed balanced condition $\pi_G(\sigma)P(\sigma,\Tilde{\sigma})=\pi_G(\Tilde{\sigma})P(\Tilde{\sigma},\sigma)$, indeed:
+
+
+\begin{align*}
+    \pi_G(\sigma)P(\sigma,\Tilde{\sigma})&=\frac{e^{-\beta\mathcal{H}(\sigma)}}{\sum_{\sigma\in\Sigma}e^{-\beta\mathcal{H}(\sigma)}}\frac{1}{ |E|}p_{\mathcal{H}}(\sigma,\Tilde{\sigma})
+    \\&=\frac{e^{-\beta\mathcal{H}(\Tilde{\sigma})}e^{-\beta\mathcal{H}( {\sigma})}}{ |E|(e^{-\beta\mathcal{H}( {\sigma})}+e^{-\beta\mathcal{H}{(\Tilde{\sigma})}})\sum_{\sigma\in\Sigma}e^{-\beta\mathcal{H}(\sigma)}}\\
+    &=\pi_G(\Tilde{\sigma})P(\Tilde{\sigma},\sigma).
+\end{align*}
+
+\end{document}

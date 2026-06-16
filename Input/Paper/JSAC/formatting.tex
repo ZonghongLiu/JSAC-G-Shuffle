@@ -1,0 +1,123 @@
+% margins and fonts
+%\usepackage[letterpaper, margin=1in]{geometry}
+%\usepackage{libertinus}
+%\usepackage[T1]{fontenc}
+%\usepackage[noTeX]{mmap} % better ligatures and unicode
+%\usepackage{tabularx}
+%\usepackage{tablefootnote}
+\usepackage{tikz}
+\usetikzlibrary{matrix, positioning,arrows}
+%\usepackage{mathpazo}
+%\usepackage{mathrsfs}
+%\usepackage{tkz-fct}
+% math fonts etc
+\usepackage{amsmath,amsfonts, amssymb,amsthm}
+\usepackage[scr=rsfs]{mathalpha}
+\usepackage{mathtools} % for xlongleftrightarrow
+%\usepackage{mleftright}  % fixes some annoying spacing issues
+
+\usepackage{mathrsfs}
+\usepackage{bm} % boldface math
+%\usepackage{algorithm, algorithmic}
+% graphics and figures
+\usepackage{xcolor}
+\usepackage{graphicx}
+% \graphicspath{ {./graph} }
+\usepackage{subcaption}
+ 
+%\usepackage{tikz,tkz-euclide}
+%\usetikzlibrary{backgrounds, shapes.symbols, patterns, arrows}
+%\usepackage{pgfplots}
+%\pgfplotsset{compat=1.17}
+%\usepackage{float}
+
+% customized environments
+%\usepackage[shortlabels]{enumitem}
+%\usepackage{mdframed}
+%\usepackage[breakable]{tcolorbox}
+
+%Algorithms
+% \usepackage[linesnumbered,ruled,vlined]{algorithm2e}
+% \SetKwInput{KwInput}{Input}
+% \SetKwInput{KwWhiteInput}{\color{white} Input}% Set the Input
+% \SetKwInput{KwOutput}{Output}
+% \newcommand\mycommfont[1]{\footnotesize\ttfamily\textcolor{blue}{#1}}
+% \SetCommentSty{mycommfont}
+% Bibliography stuff, citations, etc.
+%\usepackage{algorithm, algorithmic}
+\usepackage[bibstyle=numeric,backend=biber]{biblatex}
+%\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+%\definecolor{OI-vermillion}{RGB}{213,94,0}
+%\usepackage[colorlinks=true,citecolor=OI-vermillion,urlcolor=OI-vermillion]{hyperref}
+\usepackage[nameinlink]{cleveref}
+\usepackage{forest}
+% theorems etc (also  problems)
+\usepackage{thmtools}
+\usepackage{thm-restate}
+\declaretheorem[name=Definition]{definition}
+\declaretheorem[name=Claim]{claim}
+\declaretheorem[name=Theorem]{theorem}
+%\declaretheorem[name=Lemma,sibling=theorem]{lemma}
+%\declaretheorem[name=Proposition,sibling=theorem]{proposition}
+%\declaretheorem[style=remark]{remark}
+%\declaretheorem[name=Claim]{claim}
+%\declaretheorem[name=Conjecture]{conjecture}
+%\declaretheorem[name=Problem]{problem}
+%\declaretheorem[name=Algorithm]{alg}
+
+%\newtheorem{assump}{Assumption}
+%\newtheorem{coro}{Corollary}
+%\newtheorem{comm}{Comment}
+%\newtheorem{thm}{Theorem}%\setcounter{thm}{-1}
+%\newtheorem*{thrm}{Theorem 1}
+%\newtheorem{rmk}{Remark}
+%\newtheorem{lem}{Lemma}
+%\newtheorem{prob}{Problem}
+% Standard handout
+% \newcommand{\handout}[5]{%
+% {\parindent 0pt
+% #1 \hfill #2 \\
+% #3 \hfill #4} \\
+% \begin{center}
+% \hrule\vspace*{10pt}
+% {#5}
+% \vspace*{10pt}\hrule
+% \end{center}
+% \vspace*{.5cm}}
+
+% \newcommand{\sect}[1]{
+% \vspace*{12pt}
+% \noindent \mbox{\large #1}}
+
+ 
+
+
+% header environment
+%\newmdenv[backgroundcolor=white,leftline=false,rightline=false,leftline=false]{header}
+
+% example environment
+%\newmdenv[backgroundcolor=blue!3,frametitle={Example:}]{example}
+%\newmdenv[backgroundcolor=blue!3,frametitle={Problem:}]{prob}
+% warning environment
+%\newmdenv[backgroundcolor=red!3,frametitle={Note:}]{note}
+
+% solution environment
+%\newmdenv[
+ %       linewidth=1pt,%
+  %      backgroundcolor=black!3
+   %     ]
+    %{sol}
+%\newenvironment{solution}[1][]
+%    {\begin{sol}}
+ %   {\end{sol}}
+
+
+% rubric environment
+%\newmdenv[backgroundcolor=yellow!30,frametitle={Rubric:}]{rubric}
+%% --- comments ----
+%\newcommand{\mkw}[1]{{\footnotesize  [\textbf{\textcolor{blue}{#1}} \textcolor{blue!60!black}{--mary}]\normalsize}}
+%\newcommand{\ser}[1]{{\footnotesize  [\textbf{\textcolor{blue}{#1 --salim}}]\normalsize}}  
+
+% toggles/cases
+%\newtoggle{solution}
+%\newtoggle{booklet}

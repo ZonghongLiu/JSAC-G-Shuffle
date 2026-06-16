@@ -1,0 +1,287 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\newcommand{\rev}[1]{\textcolor{blue}{#1}}
+\newcommand{\resp}{\noindent\textbf{Response.} }
+\newcommand{\change}{\noindent\textbf{Changes in the revised manuscript.} }
+
+\newcommand{\thoughts}{\noindent\textbf{Thoughts.} }
+
+\begin{document}
+
+\begin{center}
+{\Large Response to the Reviewers}\\[0.5em]
+{\large JSAC-01707-2025: ``G-Shuffle: Decentralized Glauber-Based Data Shuffling for Random Walk Learning''}
+\end{center}
+
+\noindent
+We thank the Editor-in-Chief and the reviewers for their careful reading of the manuscript and for their constructive comments. 
+The reviews identified several important issues in the original submission, including the need for a finite-time characterization of the shuffling process, a clearer statement of the scope of the proposed framework, a more explicit description of the random-walk learning model, and more realistic experimental validation.
+
+% In the revised manuscript, we have substantially revised the paper along the following directions:
+% \begin{enumerate}[label=(\roman*)]
+%     \item We clarified the problem formulation and emphasized that the paper focuses on random-walk-based decentralized learning, where a single model is sequentially updated along a graph-induced sampling path.
+%     \item We added a finite-time convergence discussion for the G-Shuffle Markov chain, including a quantitative bound in terms of the spectral gap of the induced chain and empirical diagnostics of the shuffling process.
+%     \item We refined the scope of the paper. The main theoretical and experimental focus is now stated as label-distribution balancing for classification under graph-induced clustering. We also added a subsection discussing extensions to continuous labels, multilabel data, and feature-space heterogeneity through generalized local discrepancy functions.
+%     \item We added a discussion of the distinction between decentralized learning and privacy-preserving federated learning, clarifying that the current version of G-Shuffle targets communication-constrained decentralized systems rather than privacy-constrained systems.
+%     \item We extended the experimental section to include more realistic settings, including multiple samples per node, heterogeneous local dataset sizes, additional graph models, and more challenging datasets.
+%     \item We revised the comparison methodology to account for the communication cost of the shuffling phase in addition to the random-walk training phase.
+% \end{enumerate}
+
+Below we respond to each comment in detail.
+
+\section*{Response to the Editor's Summary}
+
+\noindent
+\textbf{Comment E1.}
+The theoretical results appear to establish only asymptotic convergence or ergodicity of the shuffling process. The paper does not provide a quantitative mixing-time analysis or a bound on the number of communication rounds required to obtain a sufficiently well-shuffled data distribution.
+
+\thoughts
+Complete worst case mixing time can be very hard, the related works is still being studied in recent years, and can take a entire paper to prove. I think it is not realistic to give a complete proof. What about:
+\begin{enumerate}
+    \item Cite more recent mixing time work to show it is hard;
+    \item Give a mixing time based on the spectral gap, and test under different settings, how the spectral gap changes (scaling to the number of nodes, the topology, etc.);
+    \item Give some one step energy decrease guarantee;
+    \item Some bottleneck argument;
+    \item Empirical results show:
+    \begin{itemize}
+        \item random-walk label autocorrelation vs $T/|V|$;
+        \item test accuracy after fixed training budget vs $T/|V|$;
+    \end{itemize}
+\end{enumerate}
+
+\resp
+We agree with this comment. The original manuscript only established asymptotic convergence of the G-Shuffle dynamics to the Gibbs distribution, which was insufficient for assessing the finite-time behavior of the algorithm.
+
+\change
+%We added Section~\ref{sec:finite_time_mixing}, ``Finite-Time Convergence of G-Shuffle,'' and added new experiments in Section~\ref{sec:mixing_diagnostics} showing the dependence of shuffling quality on the number of swaps, graph size, graph connectivity, and the initial degree of clustering.
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment E2.}
+The proposed energy functions rely heavily on discrete label distributions. The paper does not clearly explain how the method would extend to regression, continuous labels, multilabel settings, or cases where data heterogeneity lies primarily in the feature distribution.
+
+\thoughts
+Agree with the comments, modify the claim first (the algorithm was designed essentially for the classification problem). Add a subsection to discuss the regression problem. One thought would be binned the data by the value of $Y$, and test the the performance. The binning here gives something similar to the label.
+
+\resp
+We agree that the original manuscript did not clearly state the scope of the proposed method. In the revised version, we clarified that the main contribution of the paper is a decentralized shuffling mechanism for reducing graph-induced label clustering in classification tasks. This is the setting in which our energy functions, theoretical analysis, and main experiments are developed.
+
+\change
+%We added Section~\ref{sec:extensions}, ``Extensions Beyond Discrete Labels,'' and revised the introduction and contribution statements to avoid overclaiming generality beyond the classification setting.
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment E3.}
+The experimental validation is limited to MNIST, a simple neural network, stochastic block model graphs, and the assumption that each node holds exactly one data sample.
+
+\thoughts
+CIFAR-10, geodesic graphs, power graphs, also some finite mixing simulations.
+
+\resp
+We agree with the reviewer that the original experimental setting was too restrictive. In the revised manuscript, we expanded the experimental section in three ways. First, we added experiments in which each node stores multiple data samples, with heterogeneous and imbalanced local dataset sizes. Second, we added experiments on more realistic graph models, including random geometric graphs, which better represent spatially constrained communication networks. Third, we added experiments on more challenging datasets beyond MNIST.
+
+%These experiments show that the benefit of G-Shuffle is not limited to the one-sample-per-node SBM setting. The improvement is strongest when the graph topology and the data distribution are strongly correlated, which is precisely the regime targeted by the proposed method.
+
+\change
+%We added Sections~\ref{sec:multiple_samples}, \ref{sec:geometric_graphs}, and \ref{sec:additional_datasets}, together with new figures comparing test accuracy, shuffling energy, and communication-normalized performance.
+
+\section*{Response to Reviewer 1}
+
+\noindent
+\textbf{Comment R1.1.}
+The paper presents the methodology with respect to a specific problem about neural networks. The problem should be sufficiently explained. In present form, lines 21--33 on Page 4 are not sufficient to fully understand. What are logits? What is softmax? What is the ``initial model $x^0$''? What exactly are the local data available at each node?
+
+\resp
+We agree that the original presentation needs to be polished. In the revised manuscript, we rewrote the problem formulation to define the local datasets, the local losses, and the neural-network notation before introducing the random-walk learning algorithm.
+ 
+
+\change
+%We rewrote Section~\ref{sec:problem_setting} to introduce the local dataset model, local objective functions, logits, softmax probabilities, cross-entropy loss, and the meaning of $x^0$.
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment R1.2.}
+Does the optimization start after the shuffling is complete or is it done simultaneously? If it is not simultaneous, the comparison should take into account the time required by the authors' approach to perform the shuffling.
+
+\resp
+In the main experiments, optimization starts after the shuffling phase is complete. We agree that this should have been stated explicitly and that the comparison should account for the communication cost of shuffling.
+
+In the revised manuscript, we distinguish between two operating modes. In the pre-training mode, G-Shuffle is first run for $T_s$ local swap attempts, after which random-walk learning is performed. In the interleaved mode, shuffling and training can be performed concurrently or alternated over time. The experiments in the revised manuscript focus on the pre-training mode, and all performance comparisons now report both the number of model transmissions and the number of data-swap attempts.
+
+\change
+%We added a paragraph in Section~\ref{sec:gshuffle_algorithm} clarifying the timing of shuffling and training. We also revised the experimental section so that the communication budget is reported as
+%\[
+%     \text{total communication}
+%     =
+%     \text{model transmissions}
+%     +
+%     \text{data-swap communications}.
+% \]
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment R1.3.}
+Is the learning process really distributed? Each agent only updates its own gradient. Is this a collection of $n$ isolated optimization problems or is there some coupling?
+
+\resp
+The learning process is distributed but not consensus-based. Nodes do not solve $n$ independent optimization problems. Instead, there is a single model $x^t$ that moves through the graph along a random walk. At iteration $t$, the current node $v_t$ computes an update using its local data and then forwards the updated model to a neighbor. Thus, the coupling across nodes occurs through the shared model trajectory:
+\[
+    x^{t+1}
+    =
+    x^t-\eta_t \widehat{g}_{v_t}(x^t),
+    \qquad
+    v_{t+1}\sim P(v_t,\cdot).
+\]
+All visited nodes sequentially modify the same model. The method is therefore decentralized in the sense that no central server is used and communication occurs only between neighboring nodes.
+
+\change
+%We revised Section~\ref{sec:random_walk_learning} to emphasize that random-walk learning uses a single shared model token, not independent node-level models.
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment R1.4.}
+What happens if the nodes perform the optimization on an asynchronous basis, e.g., each node wakes up and performs its own local descent without a random walk? Does the shuffling still provide an advantage?
+
+\resp
+
+\change
+ 
+
+\section*{Response to Reviewer 2}
+
+\noindent
+\textbf{Comment R2.1.}
+The core mechanism requires nodes to swap raw data samples. This violates the primary motivation for decentralized and federated learning, namely keeping data localized due to privacy constraints or ownership boundaries.
+
+\thoughts
+I think we may need to rephrase something? I think maybe we will not include heavy privacy discussions.
+
+Another thought would be, in the multiple data storage scenario, we can choose a local subset as the public version to switch among neighbors.
+
+\resp
+We appreciate this important comment. The revised manuscript now explicitly distinguishes between communication-constrained decentralized learning and privacy-preserving federated learning. G-Shuffle is designed for decentralized systems in which nodes communicate only with neighbors and no central server is available, but it does not by itself provide a formal privacy guarantee against neighboring nodes.
+
+In many decentralized sensing, edge-computing, and trusted-domain applications, exchanging data or task-relevant records between neighboring nodes may be allowed, while central data pooling remains infeasible due to communication, robustness, or infrastructure constraints. In such settings, the objective is not necessarily to prevent all neighboring nodes from seeing each other's records, but to avoid central coordination and to improve the statistical quality of the random-walk sampling path.
+
+We now state this assumption explicitly. We also discuss possible privacy-compatible variants, such as  public/shared samples, synthetic representatives, or encrypted transferable records. However, we do not claim that the current version of G-Shuffle is a privacy-preserving federated learning method.
+
+\change
+%We revised the introduction and added a dedicated paragraph in Section~\ref{sec:limitations_privacy} clarifying the privacy assumptions and positioning G-Shuffle as a communication-constrained decentralized shuffling method.
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment R2.2.}
+Theorem 1 only establishes asymptotic ergodicity and lacks a rigorous mixing-time analysis.
+
+\resp
+%We agree. Please see our response to Comment E1. %In the revised manuscript, we added a finite-time convergence result in terms of the spectral gap of the G-Shuffle transition matrix.  
+
+\change
+ 
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment R2.3.}
+The proposed energy functions rely strictly on discrete probability mass functions and appear overfitted to classification tasks.
+
+\thoughts
+Admits this, change the tongue to say we focus more on classification. Then add some heuristic solution to regression as mentioned before.
+
+\resp
+% We agree that the original manuscript did not sufficiently clarify the scope of the method. The revised manuscript now states that the main focus is classification with label-distribution imbalance. We also added a generalized formulation in which the local label histogram is replaced by a local empirical measure over labels, multilabel vectors, continuous responses, or feature embeddings.
+
+% Given a node neighborhood $N_v$, define
+% \[
+%     \widehat{\mu}^{\sigma}_v
+%     =
+%     \frac{1}{|N_v|}
+%     \sum_{u\in N_v}
+%     \delta_{\phi(d_{\sigma(u)})},
+% \]
+% where $d_{\sigma(u)}$ is the data item assigned to node $u$ under configuration $\sigma$, and $\phi(\cdot)$ is a task-dependent representation. The energy can then be written as
+% \[
+%     H(\sigma)
+%     =
+%     \sum_{v\in V}
+%     d\!\left(
+%         \widehat{\mu}^{\sigma}_v,
+%         \widehat{\mu}_{\mathrm{global}}
+%     \right).
+% \]
+% The discrete-label TV and KL energies used in the original manuscript are special cases of this formulation.
+
+\change
+ 
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment R2.4.}
+The mathematical setup and examples assume exactly one data point per node. Generalization to multiple data points is not trivial.
+
+\resp
+We agree. The original manuscript stated that the extension was straightforward but did not provide enough detail. In the revised manuscript, we explicitly define the multiple-sample setting. Each node $v$ holds a local dataset $D_v$, and the local neighborhood empirical distribution is computed over the union of datasets in the closed neighborhood:
+\[
+    \widehat{P}^{\sigma}_v(k)
+    =
+    \frac{
+        \sum_{u\in N_v}
+        \sum_{d\in D_u^\sigma}
+        \mathbf{1}\{y(d)=k\}
+    }{
+        \sum_{u\in N_v}|D_u^\sigma|
+    }.
+\]
+The energy is then
+\[
+    H(\sigma)
+    =
+    \sum_{v\in V}
+    d\!\left(
+        \widehat{P}^{\sigma}_v,
+        P_{\mathrm{global}}
+    \right).
+\]
+A proposed swap may exchange one sample, a mini-batch, or an entire local subset, depending on the application. Since a swap only affects the neighborhoods of the two participating nodes, the energy difference remains locally computable.
+
+\change
+ 
+
+\vspace{0.75em}
+
+\noindent
+\textbf{Comment R2.5.}
+The simulations are restricted to a simple two-layer neural network on MNIST, assigning exactly one data sample per node. More realistic validation is needed.
+
+\resp
+% We agree. In the revised manuscript, we expanded the experimental section. The new experiments include:
+% \begin{enumerate}[label=(\alph*)]
+%     \item multiple samples per node with heterogeneous local dataset sizes;
+%     \item random geometric graphs in addition to stochastic block models;
+%     \item additional datasets beyond MNIST;
+%     %\item communication-normalized comparisons that include both shuffling and learning communications;
+%     %\item sensitivity studies with respect to the number of swaps, graph size, graph connectivity, and initial data clustering.
+% \end{enumerate}
+% These experiments demonstrate that G-Shuffle remains beneficial beyond the original one-sample-per-node SBM setup.
+
+\change
+ 
+
+\section*{Summary of Main Revisions}
+
+ 
+
+\end{document}
