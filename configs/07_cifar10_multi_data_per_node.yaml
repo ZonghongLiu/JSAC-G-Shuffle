@@ -1,0 +1,38 @@
+# CIFAR-10 count-vector multi-data-node simulation.
+# CLI arguments can still override any value here.
+
+profile: quick
+device: cpu
+cifar_root: null
+
+classes: [0, 1]
+nodes_per_class: 200
+samples_per_node: 25
+batch_size: 25
+
+p: 0.5
+q: 0.001
+beta: 10.0
+metric: TV
+target_distribution: null
+
+optimizer: adam
+lr: 0.001
+weight_decay: 0.0001
+momentum: 0.9
+
+shuffle_fraction: 1
+shuffle_steps: 10000
+max_edge_draws_per_step: 1000
+
+max_iter: 10000
+num_path_before: 80
+num_path_after: 100
+test_size: 200
+eval_every: 20
+
+seed: 0
+graph_seed: null
+test_seed: null
+shuffle_seed: null
+train_seed: null

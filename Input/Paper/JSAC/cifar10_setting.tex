@@ -1,0 +1,56 @@
+\subsection{Extension to Multiple Samples per Node on CIFAR-10}
+\label{sec:cifar10}
+
+To assess whether the benefits of G-Shuffle persist beyond the one-sample-per-node MNIST setting, we further consider a setting in which each node stores a local dataset. This experiment also uses the CIFAR-10 dataset and replaces the two-layer fully connected network with a convolutional neural network.
+
+\vspace{1mm}
+
+\noindent\textbf{Dataset:} CIFAR-10 consists of 60{,}000 color images of size $32\times32\times3$, drawn from 10 object classes, with 50{,}000 training images and 10{,}000 test images (5{,}000 and 1{,}000 per class, respectively). Compared with MNIST, CIFAR-10 inputs are higher-dimensional ($3{,}072$ versus $784$ pixels) and exhibit substantially richer intra-class variability, providing a more demanding test bed for evaluating G-Shuffle.
+
+\vspace{1mm}
+
+\noindent\textbf{Multiple samples per node:} We now describe how the energy definition used in the main text extends to the case where each node stores multiple data samples. Let $D_v$ denote the local dataset stored at node $v$, and let $\ell(x)\in\{1,\ldots,M\}$ be the class label of sample $x$. For a node $v$, recall that $\mathbb{N}_v=\{v\}\cup\{u:(u,v)\in E\}$ denotes its closed neighborhood. The neighborhood empirical label distribution is defined by
+\begin{align}
+    \mathcal{P}_v^\sigma(m)
+    =
+    \frac{
+    \sum_{u\in\mathbb{N}_v}\sum_{x\in D_u}
+    \mathbbm{1}\{\ell(x)=m\}}
+    {\sum_{u\in\mathbb{N}_v}|D_u|},
+    \qquad m\in\{1,\ldots,M\}.
+    \label{eq:multi_data_local_distribution}
+\end{align}
+Thus, $\mathcal{P}_v^\sigma$ is computed from all samples stored at $v$ and its neighboring nodes, rather than from one label per node. The total energy is then defined in the same form as before,
+\begin{align}
+    \mathcal{H}(\sigma)
+    =
+    \sum_{v\in V} d(\mathcal{P}_v^\sigma,\mathcal{U}),
+\end{align}
+where $\mathcal{U}$ is the target class distribution. In the balanced two-class experiments below, $\mathcal{U}=(1/2,1/2)$ and we use the TV energy
+\begin{align}
+    d(\mathcal{P}_v^\sigma,\mathcal{U})
+    =
+    \frac{1}{2}\sum_{m=1}^{M}
+    |\mathcal{P}_v^\sigma(m)-\mathcal{U}(m)|.
+\end{align}
+The KL energy can be used analogously by replacing the TV distance with $KL(\mathcal{P}_v^\sigma||\mathcal{U})$. Since a local swap between two adjacent nodes changes only the sample counts at those two nodes, the energy difference remains locally computable from the affected nodes and their neighbors.
+
+\vspace{1mm}
+
+\noindent\textbf{Shuffling protocol:} In each shuffling step, an edge $(u,v)$ is selected according to the same decentralized edge-activation mechanism used by G-Shuffle. The two endpoint nodes propose to exchange local subsets of their stored samples. In our CIFAR-10 experiment, each node stores 25 samples and the proposed subset is the entire local dataset at the node. More generally, the same procedure can exchange a single sample, a mini-batch, or any fixed-size local subset. After the proposed exchange, the nodes compute the change in the sum of the local energies over the affected neighborhoods, and the exchange is accepted with the Glauber probability in \eqref{switchprob}. Hence, the shuffling remains conservative: no data are created or deleted, and only samples held by adjacent nodes are exchanged.
+
+\vspace{1mm}
+
+\noindent\textbf{Network structure:} Data are arranged on the stochastic block model $\mathrm{SBM}(2,\,0.001,\,200,\,0.5)$: two clusters of 200 nodes each, with edges within a cluster generated as $ER(200,0.5)$ and inter-cluster edges added independently with probability $0.001$. Each node stores 25 CIFAR-10 images. Initially, each cluster is populated with images from a single CIFAR-10 class, and we select classes $0$ and $1$ (airplane and automobile), creating strong correlation between the graph topology and the local data distribution.
+
+\vspace{1mm}
+
+\noindent\textbf{Classification model:} We replace the two-layer fully connected network with a compact convolutional network consisting of three convolutional blocks (channel widths $32 \to 64 \to 128$, $3\times3$ kernels, ReLU activations, with $2\times2$ max-pooling after the second and third blocks), followed by a fully connected layer with 256 hidden units and a softmax output layer over the $M$ classes. At each random-walk iteration, the learner visits one node and performs one mini-batch update using samples from that node's local dataset.
+
+\vspace{1mm}
+
+\noindent\textbf{Training and shuffling budget:} We follow the same two-phase protocol as in the previous simulations. In Phase~1, G-Shuffle with TV energy and $\beta=10$ performs $T=10{,}000$ local swap attempts. In Phase~2, the convolutional network is trained by random-walk learning with Adam, learning rate $0.001$, weight decay $10^{-4}$, and mini-batch size 25. The model is evaluated on a held-out CIFAR-10 test set restricted to the same two classes.
+
+\vspace{1mm}
+
+\noindent\textbf{Results:} Before shuffling, the random-walk learner achieves a final test accuracy of approximately $49.5\%$, close to random guessing. After G-Shuffle, the final test accuracy increases to approximately $91.2\%$. The total configuration energy decreases from $199.2$ to $74.0$, with an acceptance rate of $40.9\%$ over the shuffling phase. These results show that the benefit of G-Shuffle is not limited to the one-sample-per-node MNIST setting: by reducing neighborhood-level label imbalance, G-Shuffle enables the random-walk learner to encounter a more representative sequence of local datasets.

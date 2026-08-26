@@ -8,6 +8,7 @@ from gshuffle.utilities.experiment import (
     build_sampler_and_testset,
     get_profile,
     result_arrays,
+    resolve_seeds,
     train_before_after,
 )
 from gshuffle.utilities.io import ensure_results_dir, save_json, save_npz
@@ -23,13 +24,15 @@ def run_case(N: int, args, profile, out_dir):
         beta=1.0,
         metric="TV",
         profile=profile,
-        seed=args.seed,
+        graph_seed=args.seeds["graph_seed"],
+        test_seed=args.seeds["test_seed"],
+        shuffle_seed=args.seeds["shuffle_seed"],
         mnist_root=args.mnist_root,
         chosen_labels=list(range(5)),
     )
     shuffle_steps = args.shuffle_steps or (10000 if args.profile == "paper" else 200)
     before, after, shuffle_summary = train_before_after(
-        sampler, Xtest, ytest, profile, shuffle_steps, args.device, args.seed
+        sampler, Xtest, ytest, profile, shuffle_steps, args.device, args.seeds["train_seed"]
     )
     named = [("Before Shuffling", before), ("After Shuffling", after)]
     save_npz(out_dir / f"n{N}_curves.npz", **result_arrays(named))
@@ -43,10 +46,11 @@ def run_case(N: int, args, profile, out_dir):
         "nodes_per_cluster": N,
         "total_nodes": len(sampler.nodes),
         "selected_labels": meta["selected_labels"],
+        "label_alignment": meta["label_alignment"],
         "shuffle_steps": shuffle_steps,
         "shuffle_summary": shuffle_summary,
-        "final_accuracy_before": float(1 - before["mean_error"][-1]),
-        "final_accuracy_after": float(1 - after["mean_error"][-1]),
+        "final_accuracy_before": float(before["mean_accuracy"][-1]),
+        "final_accuracy_after": float(after["mean_accuracy"][-1]),
     }
 
 
@@ -55,11 +59,15 @@ def main() -> None:
     parser.add_argument("--sizes", type=int, nargs="+", default=[500, 2000])
     parser.add_argument("--shuffle-steps", type=int, default=None)
     args = parser.parse_args()
+    args.seeds = resolve_seeds(args)
     profile = get_profile(args.profile)
     out_dir = ensure_results_dir("03_network_size")
 
     summaries = [run_case(N, args, profile, out_dir) for N in args.sizes]
-    save_json(out_dir / "summary.json", {"experiment": "network_size", "cases": summaries, "profile": args.profile})
+    save_json(
+        out_dir / "summary.json",
+        {"experiment": "network_size", "cases": summaries, "profile": args.profile, "seeds": args.seeds},
+    )
     print(f"Wrote results to {out_dir}")
 
 

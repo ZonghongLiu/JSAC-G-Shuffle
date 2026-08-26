@@ -22,6 +22,7 @@ class EnergyGraphSampler:
         metric: str = "TV",
         node_to_index: Optional[Dict[Node, int]] = None,
         rng: Optional[Union[random.Random, np.random.Generator]] = None,
+        seed: Optional[int] = None,
     ):
         self.X = np.asarray(X)
         self.y_raw = np.asarray(y)
@@ -59,8 +60,12 @@ class EnergyGraphSampler:
         self.discordant_edges: set[Tuple[Node, Node]] = set()
         self._rebuild_discordant_edges()
 
-        self.py_rng = rng if isinstance(rng, random.Random) else random.Random()
-        self.np_rng = rng if isinstance(rng, np.random.Generator) else np.random.default_rng()
+        if seed is not None:
+            self.py_rng = random.Random(seed)
+            self.np_rng = np.random.default_rng(seed)
+        else:
+            self.py_rng = rng if isinstance(rng, random.Random) else random.Random()
+            self.np_rng = rng if isinstance(rng, np.random.Generator) else np.random.default_rng()
         self.energy_trace: List[float] = []
         self.time_trace: List[int] = []
 
@@ -108,7 +113,7 @@ class EnergyGraphSampler:
 
     def _link_energy(self, v: Node) -> float:
         yv = self._y_at(v)
-        return sum(1.0 if self._y_at(u) == yv else -1.0 for u in self.adj[v])
+        return 0.5 * sum(1.0 if self._y_at(u) == yv else -1.0 for u in self.adj[v])
 
     def node_energy(self, v: Node) -> float:
         if self.metric == "TV":
@@ -162,7 +167,7 @@ class EnergyGraphSampler:
     def kawasaki_step(self) -> bool:
         if not self.discordant_edges:
             return False
-        u, v = self.py_rng.choice(tuple(self.discordant_edges))
+        u, v = self.py_rng.choice(sorted(self.discordant_edges))
         subset = self._affected_nodes(u, v)
         before = self._local_energy_sum(subset)
         self._swap_data(u, v)
@@ -187,11 +192,9 @@ class EnergyGraphSampler:
         history = []
         for t in range(1, steps + 1):
             if not self.discordant_edges:
-                self.energy_trace.append(current_energy)
-                self.time_trace.append(t)
                 break
 
-            u, v = self.py_rng.choice(tuple(self.discordant_edges))
+            u, v = self.py_rng.choice(sorted(self.discordant_edges))
             subset = self._affected_nodes(u, v)
             before = self._local_energy_sum(subset)
             self._swap_data(u, v)
@@ -208,6 +211,14 @@ class EnergyGraphSampler:
 
             self.energy_trace.append(current_energy)
             self.time_trace.append(t)
+            if t % 200 == 0:
+                print(
+                    f"[shuffle] step {t}/{steps}, "
+                    f"accepted={accepted}, tried={tried}, "
+                    f"accept_rate={accepted / tried if tried else 0.0:.3f}, "
+                    f"energy={current_energy:.6f}",
+                    flush=True,
+                )
             if record_every > 0 and t % record_every == 0:
                 history.append({"t": t, "energy": current_energy, "accept_rate": accepted / tried})
 
@@ -248,8 +259,8 @@ class EnergyGraphSampler:
                 for v in self.adj[u]:
                     if v in idx:
                         iv = idx[v]
-                        rows.extend([iu, iv])
-                        cols.extend([iv, iu])
+                        rows.append(iu)
+                        cols.append(iv)
             data = np.ones(len(rows), dtype=dtype)
             mat = coo_matrix((data, (rows, cols)), shape=(n, n), dtype=dtype).tocsr()
             mat.setdiag(0)

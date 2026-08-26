@@ -497,6 +497,8 @@ Figure~\ref{fig2a} presents the performance of a random walk learning algorithm 
 
  \textbf{Effect of the Network  Size}: We next examine how the performance of G-Shuffle scales with the size of the communication graph. Data are arranged on an $\mathrm{SBM}(5, 0.0001, N, 0.5)$ graph, where $N$ denotes the number of nodes in each cluster. We consider two graph sizes, $N=500$ and $N=2000$, while fixing the shuffling budget to $T=10{,}000$ swaps in both cases. The results are shown in Figure~\ref{fig:graphsize}. As expected, for a fixed number of shuffling steps, the relative improvement from data shuffling diminishes as the graph size increases, since larger networks require more swaps to achieve comparable mixing. Nevertheless, even in this communication-limited regime, G-Shuffle yields a noticeable acceleration in convergence, demonstrating its robustness and effectiveness at larger scales.
 
+\input{cifar10_setting}
+
 
  \begin{figure}[t]
 \centering

@@ -23,10 +23,14 @@ def build_sampler_from_mnist_class_clustered(
     q: float,
     beta: float,
     metric: str = "TV",
-    seed: int = 0,
+    seed: Optional[int] = None,
+    graph_seed: Optional[int] = None,
+    shuffle_seed: Optional[int] = None,
     root: Optional[str] = None,
     chosen_labels: Optional[List[int]] = None,
 ):
+    if graph_seed is None:
+        graph_seed = 0 if seed is None else seed
     rng_root = root or default_mnist_root()
     tfm = transforms.ToTensor()
     ds = datasets.MNIST(root=rng_root, train=True, download=True, transform=tfm)
@@ -61,7 +65,7 @@ def build_sampler_from_mnist_class_clustered(
     sizes = [N] * m
     prob = np.full((m, m), q, dtype=float)
     np.fill_diagonal(prob, p)
-    graph = nx.stochastic_block_model(sizes, prob, seed=seed, directed=False, selfloops=False)
+    graph = nx.stochastic_block_model(sizes, prob, seed=graph_seed, directed=False, selfloops=False)
     node_to_index = {node: node for node in graph.nodes()}
 
     sampler = EnergyGraphSampler(
@@ -71,7 +75,7 @@ def build_sampler_from_mnist_class_clustered(
         beta=beta,
         metric=metric,
         node_to_index=node_to_index,
-        rng=None,
+        seed=shuffle_seed,
     )
 
     cluster_assignment = np.array([graph.nodes[i]["block"] for i in range(X.shape[0])], dtype=int)
@@ -95,13 +99,14 @@ def sample_mnist_testset_aligned(
     seed: int = 42,
     root: Optional[str] = None,
     class_filter: Optional[List[int]] = None,
+    return_original: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    np.random.seed(seed)
+    local_rng = np.random.default_rng(seed)
     rng_root = root or default_mnist_root()
     tfm = transforms.ToTensor()
     dtest = datasets.MNIST(root=rng_root, train=False, download=True, transform=tfm)
 
-    keep_classes = list(sampler.enc_.keys()) if class_filter is None else list(class_filter)
+    keep_classes = [int(x) for x in (sampler.enc_.keys() if class_filter is None else class_filter)]
     X_all, y_all = [], []
     for i in range(len(dtest)):
         img, lab = dtest[i]
@@ -113,9 +118,13 @@ def sample_mnist_testset_aligned(
     if len(X_all) < n:
         raise ValueError(f"Filtered test samples = {len(X_all)} < n={n}.")
 
-    idx = np.random.choice(len(X_all), size=n, replace=False)
+    idx = local_rng.choice(len(X_all), size=n, replace=False)
     X = np.stack([X_all[i] for i in idx], axis=0)
     y_orig = np.array([y_all[i] for i in idx], dtype=int)
-    y_enc = np.vectorize(sampler.enc_.get)(y_orig).astype(int)
+    try:
+        y_enc = np.array([sampler.enc_[int(label)] for label in y_orig], dtype=int)
+    except KeyError as exc:
+        raise ValueError(f"Test label {exc.args[0]} is not present in sampler encoding.") from exc
+    if return_original:
+        return X, y_enc, y_orig
     return X, y_enc
-
